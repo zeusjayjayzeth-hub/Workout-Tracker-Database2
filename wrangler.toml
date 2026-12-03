@@ -1,18 +1,12 @@
-name = "workout-tracker-database"
+name = "workout-tracker-database2"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 
-# Static pages (index.html, admin.html) are served from /public
 [assets]
 directory = "./public"
 binding = "ASSETS"
 
-# D1 database. Run `npx wrangler d1 create workout-tracker-db`
-# and paste the database_id it prints below.
 [[d1_databases]]
 binding = "DB"
 database_name = "workout_trackee"
 database_id = "5e3ded04-13e5-42b7-bc72-c1a05c60a996"
-
-# The admin password is NOT stored here. Set it with:
-#   npx wrangler secret put ADMIN_PASSWORD
