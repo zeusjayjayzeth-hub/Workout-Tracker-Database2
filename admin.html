@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Workout Tracker Admin</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1d2530;--muted:#667085;--line:#e1e5ea;--accent:#1f6feb;--err:#c0392b}
+@media (prefers-color-scheme:dark){:root{--bg:#14181f;--card:#1c222b;--text:#e8ecf1;--muted:#98a2b3;--line:#2c3440;--accent:#5b9dff;--err:#ff7b6b}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--text)}
+main{max-width:900px;margin:0 auto;padding:24px 16px}
+h1{margin:0 0 16px;font-size:1.6rem}
+form,.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+input,button{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--text)}
+form input,.bar input{flex:1}
+button{cursor:pointer;background:var(--accent);color:#fff;border-color:var(--accent)}
+button.ghost{background:transparent;color:var(--accent)}
+button.del{background:transparent;color:var(--err);border:none;padding:4px 8px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#error{color:var(--err)}
+.cards{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.card{flex:1 1 120px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+.card b{display:block;font-size:1.5rem}
+.card span{color:var(--muted);font-size:.85rem}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:600;font-size:.85rem}
+tr:last-child td{border-bottom:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Admin</h1>
+
+  <form id="login">
+    <input type="password" id="pw" placeholder="Admin password" autocomplete="current-password" required aria-label="Admin password">
+    <button type="submit">Log in</button>
+  </form>
+  <p id="error" role="alert" hidden></p>
+
+  <section id="panel" hidden>
+    <div class="cards">
+      <div class="card"><b id="s-entries">0</b><span>Total entries</span></div>
+      <div class="card"><b id="s-users">0</b><span>Users</span></div>
+      <div class="card"><b id="s-top">-</b><span>Top exercises</span></div>
+    </div>
+
+    <div class="bar">
+      <input type="search" id="q" placeholder="Search exercise" aria-label="Search exercise">
+      <button id="reload" type="button" class="ghost">Reload</button>
+      <button id="logout" type="button" class="ghost">Log out</button>
+    </div>
+
+    <div class="scroll">
+      <table>
+        <thead><tr><th>ID</th><th>User</th><th>Date</th><th>Exercise</th><th>Sets</th><th>Reps</th><th>Weight</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let password = "";
+try { password = sessionStorage.getItem("admin-pw") || ""; } catch {}
+
+function showError(msg) {
+  $("error").hidden = !msg;
+  $("error").textContent = msg || "";
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { Authorization: "Bearer " + password } });
+  if (!res.ok) {
+    let msg = "Request failed";
+    try { msg = (await res.json()).error || msg; } catch {}
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
+function logout() {
+  password = "";
+  try { sessionStorage.removeItem("admin-pw"); } catch {}
+  $("panel").hidden = true;
+  $("login").hidden = false;
+}
+
+async function load() {
+  try {
+    const q = encodeURIComponent($("q").value.trim());
+    const [stats, rows] = await Promise.all([
+      api("/api/admin/stats"),
+      api("/api/admin/workouts?q=" + q),
+    ]);
+    showError("");
+    $("login").hidden = true;
+    $("panel").hidden = false;
+    $("s-entries").textContent = stats.entries;
+    $("s-users").textContent = stats.users;
+    $("s-top").textContent = stats.top.length ? stats.top.map(t => t.exercise).join(", ") : "-";
+
+    $("rows").innerHTML = "";
+    rows.forEach(w => {
+      const tr = document.createElement("tr");
+      [w.id, w.user_id.slice(0, 8), w.date, w.exercise, w.sets, w.reps, w.weight + " " + w.unit].forEach(v => {
+        const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+      });
+      const td = document.createElement("td");
+      const b = document.createElement("button");
+      b.textContent = "Delete"; b.className = "del";
+      b.onclick = async () => {
+        if (!confirm("Delete entry " + w.id + "?")) return;
+        try { await api("/api/admin/workouts/" + w.id, { method: "DELETE" }); load(); }
+        catch (e) { showError(e.message); }
+      };
+      td.appendChild(b); tr.appendChild(td);
+      $("rows").appendChild(tr);
+    });
+  } catch (e) {
+    if (e.status === 401) logout();
+    showError(e.message);
+  }
+}
+
+$("login").addEventListener("submit", e => {
+  e.preventDefault();
+  password = $("pw").value;
+  try { sessionStorage.setItem("admin-pw", password); } catch {}
+  $("pw").value = "";
+  load();
+});
+$("q").addEventListener("input", load);
+$("reload").addEventListener("click", load);
+$("logout").addEventListener("click", logout);
+
+if (password) load();
+</script>
+</body>
+</html>
